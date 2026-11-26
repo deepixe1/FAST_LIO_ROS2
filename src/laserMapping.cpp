@@ -396,15 +396,27 @@ bool sync_packages(MeasureGroup &meas)
             lidar_end_time = meas.lidar_beg_time + lidar_mean_scantime;
             std::cerr << "Too few input point cloud!\n";
         }
-        else if (meas.lidar->points.back().curvature / double(1000) < 0.5 * lidar_mean_scantime)
-        {
-            lidar_end_time = meas.lidar_beg_time + lidar_mean_scantime;
-        }
         else
         {
-            scan_num ++;
-            lidar_end_time = meas.lidar_beg_time + meas.lidar->points.back().curvature / double(1000);
-            lidar_mean_scantime += (meas.lidar->points.back().curvature / double(1000) - lidar_mean_scantime) / scan_num;
+            double max_offset_sec = 0.0;
+            for (const auto &pt : meas.lidar->points)
+            {
+                const double pt_offset_sec = static_cast<double>(pt.curvature) / 1000.0;
+                if (pt_offset_sec > max_offset_sec)
+                {
+                    max_offset_sec = pt_offset_sec;
+                }
+            }
+            if (max_offset_sec < 0.5 * lidar_mean_scantime)
+            {
+                lidar_end_time = meas.lidar_beg_time + std::max(lidar_mean_scantime, max_offset_sec);
+            }
+            else
+            {
+                scan_num ++;
+                lidar_end_time = meas.lidar_beg_time + max_offset_sec;
+                lidar_mean_scantime += (max_offset_sec - lidar_mean_scantime) / scan_num;
+            }
         }
 
         meas.lidar_end_time = lidar_end_time;

@@ -236,15 +236,13 @@ void ImuProcess::UndistortPcl(const MeasureGroup &meas, esekfom::esekf<state_ikf
   pcl_out = *(meas.lidar);
   sort(pcl_out.points.begin(), pcl_out.points.end(), time_list);
   if (pcl_out.empty()) return;
-  // curvature stores milliseconds as float; allow rounding at IMU boundaries.
-  constexpr double time_epsilon = 1e-8;
-  if (pcl_beg_time + pcl_out.front().curvature / 1000.0 <
-          last_lidar_end_time_ - time_epsilon ||
-      pcl_beg_time + pcl_out.back().curvature / 1000.0 >
-          pcl_end_time + time_epsilon ||
-      pcl_end_time < last_lidar_end_time_)
+  // Compare in scan-relative seconds (avoid Unix-epoch double ULP loss).
+  constexpr double time_epsilon = 1e-6;
+  const double min_valid_offset = last_lidar_end_time_ - pcl_beg_time;
+  const double max_valid_offset = pcl_end_time - pcl_beg_time;
+  if (pcl_end_time < last_lidar_end_time_)
   {
-    std::cerr << "Point times outside the available IMU propagation interval\n";
+    std::cerr << "Scan end time precedes previous scan end time, skip scan\n";
     pcl_out.clear();
     return;
   }
@@ -339,7 +337,12 @@ void ImuProcess::UndistortPcl(const MeasureGroup &meas, esekfom::esekf<state_ikf
   std::size_t pose_index = 0;
   for (auto &point : pcl_out.points)
   {
-    const double point_time = point.curvature / 1000.0;
+    // Clamp minor frame-boundary timestamp jitter (e.g. non-PTP UDP arrival jitter)
+    // to the available IMU propagation interval [min_valid_offset, max_valid_offset].
+    const double point_time = std::clamp(
+        static_cast<double>(point.curvature) / 1000.0,
+        min_valid_offset,
+        max_valid_offset);
     while (pose_index + 1 < IMUpose.size() &&
            IMUpose[pose_index + 1].offset_time <= point_time + time_epsilon)
     {
