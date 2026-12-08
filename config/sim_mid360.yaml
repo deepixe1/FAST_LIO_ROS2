@@ -1,0 +1,51 @@
+/**:
+    ros__parameters:
+        feature_extract_enable: false   # 是否启用线/面特征提取（false 表示直接保留全部采样点）
+        point_filter_num: 3             # 点云隔点降采样步长（每 N 个点取 1 个）
+        max_iteration: 3                # 迭代扩展卡尔曼滤波（IEKF）最大迭代次数
+        filter_size_surf: 0.2           # 当前帧面特征体素滤波叶子尺寸 (m)
+        filter_size_map: 0.2            # 局部地图 ikd-Tree 体素滤波叶子尺寸 (m)
+        cube_side_length: 1000.0        # 局部维护的立方体地图边长 (m)
+        runtime_pos_log_enable: false   # 是否将运行耗时与位姿状态写入 Log/ 日志文件
+        map_file_path: "./test.pcd"     # 地图保存服务（map_save）默认输出 PCD 路径
+
+        common:
+            lid_topic:  "/livox/lidar"  # 订阅的激光点云话题
+            imu_topic:  "/livox/imu"    # 订阅的 IMU 话题
+            odom_frame: "odom"          # 输出里程计、路径与世界点云的参考坐标系
+            body_frame: "imu_link"      # 输出里程计与机体系点云的载体（IMU）坐标系
+            time_sync_en: false         # 是否开启软件时间同步（仅在无法硬件同步时开启）
+            time_offset_lidar_to_imu: 0.0 # LiDAR 相对 IMU 的时间偏移 (s)，无论 time_sync_en 是否开启均生效，未知时保持 0.0
+
+        preprocess:
+            lidar_type: 1                # 雷达类型：1=Livox CustomMsg（AVIA/Mid-360 转换消息）, 2=Velodyne, 3=Ouster, 4=Mid-360 PointCloud2
+            scan_line:  4                # 激光线数（Mid-360 为 4 线）
+            blind: 0.45                  # 盲区距离阈值 (m)，过滤雷达周边车体与云台自遮挡点（避免自遮挡进入 ICP 与 ikd-Tree）
+            timestamp_unit: 3            # PointCloud2 点内时间戳单位：0=s, 1=ms, 2=us, 3=ns（CustomMsg 固定按 ns 解析）
+            scan_rate: 10                # 激光雷达扫描频率 (Hz)
+
+        mapping:
+            acc_cov: 0.1                 # 加速度计测量噪声协方差
+            gyr_cov: 0.1                 # 陀螺仪测量噪声协方差
+            b_acc_cov: 0.0001            # 加速度计零偏随机游走协方差
+            b_gyr_cov: 0.0001            # 陀螺仪零偏随机游走协方差
+            fov_degree:    360.0         # 雷达水平视场角 (deg)
+            det_range:     100.0         # 有效探测最大距离 (m)
+            extrinsic_est_en:  false     # 是否在运行中在线估计 LiDAR-IMU 外参（仿真外参已知，关闭避免漂移）
+            extrinsic_T: [ 0.0, 0.0, 0.0 ] # LiDAR 在 IMU 坐标系下的平移外参 [x, y, z] (m)（omni 重合为全零；original 为 [0,0,0.03]）
+            extrinsic_R: [ 1., 0., 0.,   # LiDAR 到 IMU 坐标系的 3x3 旋转外参矩阵（行优先）
+                            0., 1., 0.,
+                            0., 0., 1.]
+
+        publish:
+            path_en: true                # 是否发布运动轨迹 /path
+            effect_map_en: false         # 是否发布有效匹配特征点云 /cloud_effected
+            map_en: true                 # 是否定时发布累积地图点云 /Laser_map
+            scan_publish_en:  true       # 是否发布配准点云（false 将关闭所有点云输出）
+            dense_publish_en: true       # 是否发布未降采样的稠密世界系点云 /cloud_registered（false 为降采样输出）
+            scan_bodyframe_pub_en: true  # 是否发布 IMU 机体系下的去畸变点云 /cloud_registered_body
+            tf_en: false                 # 是否广播 odom_frame -> body_frame 动态 TF（仿真由 odometry_helper 折算后发布 odom -> base_link）
+
+        pcd_save:
+            pcd_save_en: false           # 是否保存全局点云地图为 PCD 文件（需配合 map_save 服务或在退出时落盘）
+            interval: -1                 # 每隔多少帧保存一个 PCD；-1 表示退出时将全部帧合并保存为单个 PCD（注意内存占用）

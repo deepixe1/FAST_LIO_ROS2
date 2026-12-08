@@ -644,7 +644,25 @@ void publish_odometry(const rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPt
     odomAftMapped.child_frame_id = body_frame;
     odomAftMapped.header.stamp = get_ros_time(lidar_end_time);
     set_posestamp(odomAftMapped.pose);
-    pubOdomAftMapped->publish(odomAftMapped);
+
+    // 线速度保持在 odom（世界）系下，角速度在 body（IMU）系下并扣除陀螺零偏，与 odometry_helper 约定一致。
+    odomAftMapped.twist.twist.linear.x = state_point.vel(0);
+    odomAftMapped.twist.twist.linear.y = state_point.vel(1);
+    odomAftMapped.twist.twist.linear.z = state_point.vel(2);
+    if (!Measures.imu.empty())
+    {
+        const auto & last_imu = Measures.imu.back();
+        odomAftMapped.twist.twist.angular.x = last_imu->angular_velocity.x - state_point.bg(0);
+        odomAftMapped.twist.twist.angular.y = last_imu->angular_velocity.y - state_point.bg(1);
+        odomAftMapped.twist.twist.angular.z = last_imu->angular_velocity.z - state_point.bg(2);
+    }
+    else
+    {
+        odomAftMapped.twist.twist.angular.x = 0.0;
+        odomAftMapped.twist.twist.angular.y = 0.0;
+        odomAftMapped.twist.twist.angular.z = 0.0;
+    }
+
     auto P = kf.get_P();
     for (int i = 0; i < 6; i ++)
     {
@@ -656,6 +674,20 @@ void publish_odometry(const rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPt
         odomAftMapped.pose.covariance[i*6 + 4] = P(k, 1);
         odomAftMapped.pose.covariance[i*6 + 5] = P(k, 2);
     }
+    for (int i = 0; i < 36; i ++)
+    {
+        odomAftMapped.twist.covariance[i] = 0.0;
+    }
+    for (int i = 0; i < 3; i ++)
+    {
+        for (int j = 0; j < 3; j ++)
+        {
+            odomAftMapped.twist.covariance[i*6 + j] = P(12 + i, 12 + j);
+        }
+        odomAftMapped.twist.covariance[(3 + i)*6 + (3 + i)] = gyr_cov;
+    }
+
+    pubOdomAftMapped->publish(odomAftMapped);
 
     if (tf_pub_en)
     {
@@ -948,7 +980,7 @@ public:
         {
             sub_pcl_pc_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(lid_topic, rclcpp::SensorDataQoS(), standard_pcl_cbk);
         }
-        sub_imu_ = this->create_subscription<sensor_msgs::msg::Imu>(imu_topic, 10, imu_cbk);
+        sub_imu_ = this->create_subscription<sensor_msgs::msg::Imu>(imu_topic, 200, imu_cbk);
         pubLaserCloudFull_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_registered", 20);
         pubLaserCloudFull_body_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_registered_body", 20);
         pubLaserCloudEffect_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_effected", 20);

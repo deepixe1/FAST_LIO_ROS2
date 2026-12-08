@@ -381,6 +381,31 @@ void ImuProcess::Process(const MeasureGroup &meas,  esekfom::esekf<state_ikfom, 
 
   if (imu_need_init_)
   {
+    // 静止初始化保护：过滤开局下落/触地回弹等非静止帧（同时兼容实车 g 单位与仿真 m/s^2 单位）。
+    double min_acc_norm = std::numeric_limits<double>::max();
+    double max_acc_norm = 0.0;
+    double max_gyr_norm = 0.0;
+    for (const auto &imu : meas.imu)
+    {
+      const V3D cur_acc(imu->linear_acceleration.x, imu->linear_acceleration.y, imu->linear_acceleration.z);
+      const V3D cur_gyr(imu->angular_velocity.x, imu->angular_velocity.y, imu->angular_velocity.z);
+      const double acc_norm = cur_acc.norm();
+      min_acc_norm = std::min(min_acc_norm, acc_norm);
+      max_acc_norm = std::max(max_acc_norm, acc_norm);
+      max_gyr_norm = std::max(max_gyr_norm, cur_gyr.norm());
+    }
+    const bool is_stationary =
+        (min_acc_norm >= 0.7) &&
+        (max_gyr_norm <= 0.15) &&
+        ((max_acc_norm - min_acc_norm) <= 0.15 * max_acc_norm);
+    if (!is_stationary)
+    {
+      b_first_frame_ = true;
+      init_iter_num = 1;
+      last_imu_ = meas.imu.back();
+      return;
+    }
+
     /// The very first lidar frame
     IMU_init(meas, kf_state, init_iter_num);
 
